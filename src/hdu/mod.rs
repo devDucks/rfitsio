@@ -32,6 +32,32 @@ impl HDU {
         self.headers.push(FITSHeader::new(key, value));
     }
 
+    /// Append keyword/value pairs in iteration order, just like repeated
+    /// calls to [`Self::add_header`]. The caller still supplies the END card.
+    ///
+    /// ```
+    /// use rfitsio::{HDU, hdu::headers::{FITSHeader, FITSValue}};
+    ///
+    /// let mut hdu = HDU::init();
+    /// hdu.add_headers([
+    ///     ("SIMPLE", FITSValue::Logical(true)),
+    ///     ("BITPIX", FITSValue::Integer(8)),
+    ///     ("NAXIS", FITSValue::Integer(0)),
+    /// ]);
+    /// hdu.headers.push(FITSHeader::end_hdu());
+    /// assert!(hdu.validate_primary().is_ok());
+    /// ```
+    pub fn add_headers<K: AsRef<str>>(
+        &mut self,
+        headers: impl IntoIterator<Item = (K, FITSValue)>,
+    ) {
+        self.headers.extend(
+            headers
+                .into_iter()
+                .map(|(key, value)| FITSHeader::new(key.as_ref(), value)),
+        );
+    }
+
     pub fn add_header_with_comment(&mut self, key: &str, value: FITSValue, comment: &str) {
         self.headers
             .push(FITSHeader::new_with_comment(key, value, comment));
@@ -125,6 +151,26 @@ mod tests {
         hdu.add_data(vec![9; 5]);
         assert_eq!(hdu.raw_data()[0..5], [9, 9, 9, 9, 9]);
         assert_eq!(hdu.raw_data().len(), 2880);
+    }
+
+    #[test]
+    fn batch_headers_match_individual_cards() {
+        let mut batch = HDU::init();
+        batch.add_header("SIMPLE", FITSValue::Logical(true));
+        batch.add_headers(std::iter::empty::<(String, FITSValue)>());
+        assert_eq!(batch.headers.len(), 1);
+        batch.add_headers([
+            (String::from("BITPIX"), FITSValue::Integer(8)),
+            (String::from("NAXIS"), FITSValue::Integer(0)),
+            (String::from("OBJECT"), FITSValue::Text("M42".into())),
+        ]);
+
+        let mut single = HDU::init();
+        single.add_header("SIMPLE", FITSValue::Logical(true));
+        single.add_header("BITPIX", FITSValue::Integer(8));
+        single.add_header("NAXIS", FITSValue::Integer(0));
+        single.add_header("OBJECT", FITSValue::Text("M42".into()));
+        assert_eq!(batch.to_bytes(), single.to_bytes());
     }
 
     #[test]
